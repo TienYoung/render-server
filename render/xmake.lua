@@ -1,8 +1,8 @@
 set_project("render")
 set_version("0.0.1")
 
-set_toolchains("llvm")
-set_languages("cxx20")
+set_toolchains("clang")
+set_languages("cxx23")
 
 add_rules("mode.debug", "mode.release")
 -- add_rules("plugin.compile_commands.autoupdate", {outputdir = "."})

@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "render"
+		},
+		{
+			"path": "server"
+		}
+	],
+	"settings": {}
+}
