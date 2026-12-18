@@ -11,6 +11,27 @@ target("render")
     set_kind("binary")
     add_files("src/*.cpp") 
 
+    if is_plat("linux") then
+        -- Prebuilt WebRTC (https://github.com/TienYoung/webrtc-prebuilt), unpacked into
+        -- third_party/webrtc with layout: include/, lib/Debug/, lib/Release/.
+        local webrtc_root = path.join(os.scriptdir(), "third_party/webrtc")
+
+        add_defines("WEBRTC_POSIX", "WEBRTC_LINUX")
+        add_sysincludedirs(
+            path.join(webrtc_root, "include"),
+            path.join(webrtc_root, "include/third_party/abseil-cpp"),
+            path.join(webrtc_root, "include/third_party/libyuv/include"),
+            path.join(webrtc_root, "include/third_party/jsoncpp/source/include")
+        )
+        add_includedirs("third_party/httplib")
+        if is_mode("debug") then
+            add_linkdirs(path.join(webrtc_root, "lib/Debug"))
+        else
+            add_linkdirs(path.join(webrtc_root, "lib/Release"))
+        end
+        -- ALSA/PulseAudio device modules use Xlib; the rest is dlopen'ed at runtime.
+        add_syslinks("pthread", "dl", "X11")
+    else
     add_defines("WEBRTC_MAC", "WEBRTC_POSIX")
 
     local webrtc_root = os.getenv("WEBRTC_ROOT")
@@ -24,6 +45,7 @@ target("render")
     )
     add_frameworks("Foundation", "Metal")
     add_linkdirs(webrtc_root .. "/out/Debug/obj")
+    end
 
     add_links("webrtc")
 

@@ -8,3 +8,5 @@ build/
 # clangd cache
 .cache/
 compile_commands.json
+# Prebuilt WebRTC (extracted from webrtc-prebuilt release archives)
+third_party/webrtc/
