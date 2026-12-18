@@ -147,11 +147,13 @@ The `data` field is a JSON object with these properties:
 | `ice` | object | Present only for `ice` events; contains the complete ICE request object |
 | `createdAt` | string | UTC timestamp in ISO 8601 format |
 
-The SSE event name is always `signal`.
+Signaling messages always use the SSE event name `signal`.
+
+When a stream has been idle for 2 seconds, the server sends a `keepalive` event with empty data. Clients ignore it; it only lets them use a short read timeout so that they can detect dead connections and shut down promptly.
 
 ## Negotiation Sequence
 
-1. Render opens `GET /api/signaling/render/events` and keeps the SSE connection open.
+1. Render opens `GET /api/signaling/render/events` and keeps the SSE connection open. Render should open it only after its offer has been accepted (step 4): the offer clears the previous negotiation's events, so subscribing earlier can replay a stale answer from an old session.
 2. Viewer opens `GET /api/signaling/viewer/events` and keeps the SSE connection open.
 3. Render creates a peer connection and at least one data channel before creating its offer. This ensures the offer contains an SCTP `application` media section.
 4. Render sends the offer with `POST /api/signaling/render/offer`.

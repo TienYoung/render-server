@@ -168,6 +168,10 @@ public:
     explicit Impl(std::string server_origin)
         : event_http_(server_origin), post_http_(std::move(server_origin)),
           event_stream_(event_http_, std::string(events_path)) {
+        // The SSE stream owns its socket, so stop() can only take effect once a read returns.
+        // The server sends a keep-alive every 2 s; a short timeout keeps shutdown fast and
+        // detects a dead server (the client then reconnects with Last-Event-ID).
+        event_http_.set_read_timeout(5, 0);
         event_stream_.on_open([] { RTC_LOG(LS_INFO) << "Signaling SSE connected"; })
             .on_event("signal", [this](const httplib::sse::SSEMessage& message) { handle_event(message); })
             .on_error([](httplib::Error error) {

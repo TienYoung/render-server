@@ -75,7 +75,9 @@ static IResult CreateEventStream(
         ReadEvents(lastSequence, waitForEvents, context.RequestAborted));
 }
 
-static async IAsyncEnumerable<SseItem<SignalEvent>> ReadEvents(
+// Idle streams get a "keepalive" event so clients can use a short read timeout:
+// that lets them detect dead connections and shut down promptly.
+static async IAsyncEnumerable<SseItem<SignalEvent?>> ReadEvents(
     long lastSequence,
     Func<long, CancellationToken, Task<SignalEvent[]>> waitForEvents,
     [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -83,18 +85,32 @@ static async IAsyncEnumerable<SseItem<SignalEvent>> ReadEvents(
     while (!cancellationToken.IsCancellationRequested)
     {
         SignalEvent[] events;
-        try
+        using (var keepAlive = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            events = await waitForEvents(lastSequence, cancellationToken);
+            keepAlive.CancelAfter(TimeSpan.FromSeconds(2));
+            try
+            {
+                events = await waitForEvents(lastSequence, keepAlive.Token);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                yield break;
+            }
+            catch (OperationCanceledException)
+            {
+                events = [];
+            }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        if (events.Length == 0)
         {
-            yield break;
+            yield return new SseItem<SignalEvent?>(null, "keepalive");
+            continue;
         }
 
         foreach (var signalEvent in events)
         {
-            yield return new SseItem<SignalEvent>(signalEvent, "signal")
+            yield return new SseItem<SignalEvent?>(signalEvent, "signal")
             {
                 EventId = signalEvent.Sequence.ToString(),
                 ReconnectionInterval = TimeSpan.FromSeconds(1)

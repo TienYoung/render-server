@@ -23,33 +23,46 @@ int main(int argc, char* argv[]) {
     const auto server_origin = argc > 1 ? std::string(argv[1]) : "http://localhost:5040";
     render::SignalingClient signaling_client(server_origin);
 
+    // Wrap the main thread so it can run posted tasks; ProcessMessages() below drives it.
+    webrtc::AutoThread main_thread;
+    auto* signaling_thread = webrtc::Thread::Current();
+    render::PeerConnection* peer_connection_ptr = nullptr;
+
+    // Subscribe to Viewer events only after the server has accepted our offer. Posting the
+    // offer clears the previous session's events; subscribing earlier could replay a stale
+    // answer/ICE from an old session, which ICE then rejects (ufrag mismatch).
+    auto start_signaling_events = [&signaling_client, signaling_thread, &peer_connection_ptr] {
+        signaling_client.start(
+            [signaling_thread, &peer_connection_ptr](std::string answer) {
+                signaling_thread->PostTask([&peer_connection_ptr, answer = std::move(answer)] {
+                    peer_connection_ptr->set_remote_answer(answer);
+                });
+            },
+            [signaling_thread, &peer_connection_ptr](render::IceCandidateMessage candidate) {
+                signaling_thread->PostTask([&peer_connection_ptr, candidate = std::move(candidate)] {
+                    peer_connection_ptr->add_remote_ice_candidate(candidate);
+                });
+            });
+    };
+
     render::PeerConnection peer_connection(
-        [&signaling_client](std::string offer) {
+        [&signaling_client, signaling_thread, start_signaling_events](std::string offer) {
             if (!signaling_client.send_offer(offer)) {
                 RTC_LOG(LS_ERROR) << "Failed to publish the local offer";
+                return;
             }
+            signaling_thread->PostTask(start_signaling_events);
         },
         [&signaling_client](render::IceCandidateMessage candidate) {
             if (!signaling_client.send_ice_candidate(candidate)) {
                 RTC_LOG(LS_ERROR) << "Failed to publish a local ICE candidate";
             }
         });
+    peer_connection_ptr = &peer_connection;
 
     if (!peer_connection.initialize()) {
         return 1;
     }
-
-    auto* signaling_thread = webrtc::Thread::Current();
-    signaling_client.start(
-        [signaling_thread, &peer_connection](std::string answer) {
-            signaling_thread->PostTask(
-                [&peer_connection, answer = std::move(answer)] { peer_connection.set_remote_answer(answer); });
-        },
-        [signaling_thread, &peer_connection](render::IceCandidateMessage candidate) {
-            signaling_thread->PostTask([&peer_connection, candidate = std::move(candidate)] {
-                peer_connection.add_remote_ice_candidate(candidate);
-            });
-        });
 
     std::signal(SIGINT, request_stop);
     std::signal(SIGTERM, request_stop);
